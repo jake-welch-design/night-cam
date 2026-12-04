@@ -37,6 +37,13 @@ let displayShaderZoom = 1.0;
 let cameraSwitchToken = 0;
 let isMobile = false;
 
+let touchSwipeActive = false;
+let touchSwipeLocked = false;
+let touchStartX = 0;
+let touchStartY = 0;
+let touchStartHalation = 0;
+let hudTimeout = null;
+
 function setup() {
   isMobile =
     window.innerWidth <= 600 ||
@@ -54,29 +61,7 @@ function setup() {
   pixelDensity(min(displayDensity(), 3));
   noStroke();
 
-  const container = document.querySelector("body");
-  const canvases = document.querySelectorAll("canvas");
-  const canvas = canvases[canvases.length - 1];
-
-  if (window.innerWidth <= 600) {
-    canvas.style.margin = "auto";
-    canvas.style.display = "block";
-    container.style.display = "flex";
-    container.style.flexDirection = "column";
-    container.style.justifyContent = "center";
-    container.style.alignItems = "center";
-    container.style.height = "100vh";
-  } else {
-    canvas.style.margin = "auto";
-    canvas.style.display = "block";
-    container.style.display = "flex";
-    container.style.justifyContent = "center";
-    container.style.alignItems = "center";
-    container.style.height = "100vh";
-    container.style.paddingTop = "100px";
-    container.style.paddingBottom = "100px";
-    container.style.boxSizing = "border-box";
-  }
+  setupViewportCentering();
 
   buildPipeline();
 
@@ -117,6 +102,45 @@ function setup() {
       processPhotoFile(e.dataTransfer.files[0]);
     }
   });
+
+  setupTouchHalationSwipe();
+}
+
+function syncViewportCenter() {
+  const mainEl = document.querySelector("main");
+  if (!mainEl) return;
+  const vv = window.visualViewport;
+  const vw = vv ? vv.width : window.innerWidth;
+  const vh = vv ? vv.height : window.innerHeight;
+  const offsetTop = vv ? vv.offsetTop : 0;
+  const offsetLeft = vv ? vv.offsetLeft : 0;
+
+  mainEl.style.position = "fixed";
+  mainEl.style.top = `${offsetTop}px`;
+  mainEl.style.left = `${offsetLeft}px`;
+  mainEl.style.width = `${vw}px`;
+  mainEl.style.height = `${vh}px`;
+  mainEl.style.display = "flex";
+  mainEl.style.justifyContent = "center";
+  mainEl.style.alignItems = "center";
+}
+
+function setupViewportCentering() {
+  const canvases = document.querySelectorAll("canvas");
+  const canvas = canvases[canvases.length - 1];
+  if (canvas) {
+    canvas.style.display = "block";
+    canvas.style.margin = "0";
+  }
+  syncViewportCenter();
+  window.addEventListener("resize", syncViewportCenter);
+  window.addEventListener("orientationchange", () => {
+    setTimeout(syncViewportCenter, 100);
+  });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", syncViewportCenter);
+    window.visualViewport.addEventListener("scroll", syncViewportCenter);
+  }
 }
 
 function makeFB(w, h) {
@@ -935,6 +959,85 @@ function backToLive() {
   if (video && video.elt) video.elt.play();
 }
 
+function showHudIndicator(text) {
+  const el = document.getElementById("hud-indicator");
+  if (!el) return;
+  el.textContent = text;
+  el.classList.add("visible");
+  if (hudTimeout) clearTimeout(hudTimeout);
+  hudTimeout = setTimeout(() => {
+    el.classList.remove("visible");
+  }, 750);
+}
+
+function setupTouchHalationSwipe() {
+  const isInteractiveTarget = (target) =>
+    !!(
+      target &&
+      target.closest &&
+      target.closest("#shutter-button, #flip-button, #lens-selector, a, button, input")
+    );
+
+  window.addEventListener(
+    "touchstart",
+    (e) => {
+      if (e.touches.length !== 1 || isInteractiveTarget(e.target)) {
+        touchSwipeActive = false;
+        touchSwipeLocked = false;
+        return;
+      }
+      touchSwipeActive = true;
+      touchSwipeLocked = false;
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+      touchStartHalation = LOOK.halation;
+    },
+    { passive: true },
+  );
+
+  window.addEventListener(
+    "touchmove",
+    (e) => {
+      if (!touchSwipeActive || e.touches.length !== 1) {
+        touchSwipeActive = false;
+        touchSwipeLocked = false;
+        return;
+      }
+
+      const dx = e.touches[0].clientX - touchStartX;
+      const dy = touchStartY - e.touches[0].clientY; // positive = swipe up
+
+      if (!touchSwipeLocked) {
+        if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) {
+          touchSwipeActive = false;
+          return;
+        }
+        if (Math.abs(dy) < 6) return;
+        touchSwipeLocked = true;
+      }
+
+      if (e.cancelable) e.preventDefault();
+
+      // Full ~280px vertical drag spans 0.0 -> 2.5 halation smoothly
+      const sensitivity = 2.5 / 280;
+      LOOK.halation = Math.max(
+        0,
+        Math.min(2.5, touchStartHalation + dy * sensitivity),
+      );
+      showHudIndicator(`halation ${LOOK.halation.toFixed(1)}`);
+    },
+    { passive: false },
+  );
+
+  const endSwipe = () => {
+    touchSwipeActive = false;
+    touchSwipeLocked = false;
+  };
+
+  window.addEventListener("touchend", endSwipe, { passive: true });
+  window.addEventListener("touchcancel", endSwipe, { passive: true });
+}
+
 function keyPressed() {
   if (key.toLowerCase() === "s") {
     captureImage();
@@ -942,11 +1045,15 @@ function keyPressed() {
     backToLive();
   } else if (keyCode === UP_ARROW) {
     LOOK.halation = min(LOOK.halation + 0.1, 2.5);
+    showHudIndicator(`halation ${LOOK.halation.toFixed(1)}`);
   } else if (keyCode === DOWN_ARROW) {
     LOOK.halation = max(LOOK.halation - 0.1, 0);
+    showHudIndicator(`halation ${LOOK.halation.toFixed(1)}`);
   } else if (keyCode === RIGHT_ARROW) {
     LOOK.crispness = min(LOOK.crispness + 0.1, 2.0);
+    showHudIndicator(`crispness ${LOOK.crispness.toFixed(1)}`);
   } else if (keyCode === LEFT_ARROW) {
     LOOK.crispness = max(LOOK.crispness - 0.1, 0);
+    showHudIndicator(`crispness ${LOOK.crispness.toFixed(1)}`);
   }
 }
