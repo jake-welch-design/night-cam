@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+
+    <title>Night Cam</title>
+
+    <link rel="stylesheet" type="text/css" href="style.css" />
+
+    <script src="libraries/p5.min.js"></script>
+  </head>
+
+  <body>
+    <i
+      ><h1>night cam by <a href="https://jakewel.ch">jake welch</a></h1></i
+    >
+    <p id="upload-link"><a href="#" id="upload-trigger">upload a photo</a></p>
+    <input
+      type="file"
+      id="photo-upload"
+      accept="image/*"
+      style="display: none"
+    />
+    <div id="lens-selector"></div>
+    <div id="flip-button">⟳</div>
+    <div id="shutter-button"></div>
+    <script src="shaders.js"></script>
+    <script src="sketch.js"></script>
+  </body>
+</html>
